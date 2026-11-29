@@ -44,11 +44,11 @@ switch ($part) {
         $exception = in_array($_GET['exceptions'] ?? '', ['open', 'closed', 'any'], true)
             ? (string) $_GET['exceptions'] : '';
 
-        [$sql, $args] = log_filter_sql($type, $from, $to, $status, $catId, $q, $personType, $exception);
-        $sql .= " ORDER BY l.logged_at DESC, l.id DESC LIMIT 300";
-        $st = db()->prepare($sql);
-        $st->execute($args);
-        render_log_table($st->fetchAll(), is_admin());
+        [$rows, $total, $page, $pages] = fetch_log_page(
+            $type, $from, $to, $status, $catId, $q, $personType, $exception, (int) ($_GET['page'] ?? 1)
+        );
+        render_log_table($rows, is_admin());
+        render_log_pager($total, $page, $pages);
         break;
 
     default:

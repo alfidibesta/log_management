@@ -173,6 +173,15 @@ $personType = in_array($_GET['person_type'] ?? '', ['personnel', 'visitor', 'con
 $exception = in_array($_GET['exceptions'] ?? '', ['open', 'closed', 'any'], true)
     ? (string) $_GET['exceptions'] : '';
 
+// The active filters as a query string, shared by the export link and the live
+// fragment. The explicit callback matters: array_filter()'s default would drop
+// status=0, i.e. the Pending filter, out of both links.
+$exportQs = array_filter([
+    'type' => $type, 'from' => $from, 'to' => $to, 'status' => $status,
+    'category_id' => $catId ?: null, 'q' => $q, 'person_type' => $personType,
+    'exceptions' => $exception,
+], static fn ($v): bool => $v !== null && $v !== '');
+
 /* ---------- export to Excel ---------- */
 if (($_GET['do'] ?? '') === 'export') {
     require_can('manage_data');
@@ -209,12 +218,16 @@ if (($_GET['do'] ?? '') === 'export') {
     );
 }
 
-/* ---------- table data ---------- */
-[$sql, $args] = log_filter_sql($type, $from, $to, $status, $catId, $q, $personType, $exception);
-$sql .= " ORDER BY l.logged_at DESC, l.id DESC LIMIT 300";
-$st = $pdo->prepare($sql);
-$st->execute($args);
-$logs = $st->fetchAll();
+/* ---------- table data (one page, with the total for the pager) ---------- */
+[$logs, $total, $page, $pages] = fetch_log_page(
+    $type, $from, $to, $status, $catId, $q, $personType, $exception, (int) ($_GET['page'] ?? 1)
+);
+
+// the live fragment re-renders this same page, filters and all
+$liveQs = $exportQs;
+if ($page > 1) {
+    $liveQs['page'] = $page;
+}
 
 $categories = $pdo->query("SELECT id, name FROM categories ORDER BY name")->fetchAll();
 $pending    = (int) $pdo->query("SELECT COUNT(*) FROM logs WHERE verified = 0")->fetchColumn();
@@ -226,7 +239,7 @@ $imports    = db()->query("SELECT * FROM audit_log WHERE entity = 'log' AND acti
 page_header('Data Log', 'log.php');
 ?>
 <div class="grid grid-5">
-  <div class="stat"><div class="k">Showing</div><div class="v"><?= count($logs) ?></div><div class="s">entries<?= $filtered ? ' (filtered)' : '' ?></div></div>
+  <div class="stat"><div class="k">Showing</div><div class="v"><?= count($logs) ?></div><div class="s">of <?= number_format($total) ?> entries<?= $filtered ? ' (filtered)' : '' ?></div></div>
   <div class="stat<?= $openExceptions > 0 ? ' tone-out' : '' ?>">
     <div class="k"><?= te('Open exceptions') ?></div>
     <div class="v"><?= number_format($openExceptions) ?></div>
@@ -240,11 +253,7 @@ page_header('Data Log', 'log.php');
 <div class="card">
   <div class="card-head">
     <h2>Import from Excel (.xlsx)</h2>
-    <a class="btn btn-ghost btn-sm" href="?do=export&<?= e(http_build_query(array_filter([
-        'type' => $type, 'from' => $from, 'to' => $to, 'status' => $status,
-        'category_id' => $catId ?: null, 'q' => $q, 'person_type' => $personType,
-        'exceptions' => $exception,
-    ]))) ?>">⬇ Export current filter</a>
+    <a class="btn btn-ghost btn-sm" href="?do=export&<?= e(http_build_query($exportQs)) ?>">⬇ Export current filter</a>
   </div>
   <div class="card-body">
     <form method="post" enctype="multipart/form-data" class="form-row">
@@ -328,15 +337,12 @@ page_header('Data Log', 'log.php');
     <button class="btn btn-ghost" type="submit">Filter</button>
     <?php if ($filtered): ?><a class="btn btn-ghost" href="log.php">Reset</a><?php endif; ?>
     <span class="spacer"></span>
-    <span class="filters-summary"><?= count($logs) ?> shown</span>
+    <span class="filters-summary"><?= count($logs) ?> of <?= number_format($total) ?> shown</span>
   </form>
 
-  <div class="card-body flush" data-live="fragment.php?part=log&<?= e(http_build_query(array_filter([
-      'type' => $type, 'from' => $from, 'to' => $to, 'status' => $status,
-      'category_id' => $catId ?: null, 'q' => $q, 'person_type' => $personType,
-      'exceptions' => $exception,
-  ]))) ?>">
+  <div class="card-body flush" data-live="fragment.php?part=log&<?= e(http_build_query($liveQs)) ?>">
     <?php render_log_table($logs, is_admin()); ?>
+    <?php render_log_pager($total, $page, $pages); ?>
   </div>
 </div>
 <?php page_footer(); ?>

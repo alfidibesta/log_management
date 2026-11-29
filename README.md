@@ -188,7 +188,9 @@ capability and that cannot be removed, so the site can never be locked out.
 **Data and housekeeping**
 
 - **Data Log** — the full belongings history with filters (date, person,
-  direction, status, person type). Delete a wrong or duplicate record here,
+  direction, status, person type). It pages through **100 entries at a time**
+  and shows how many entries match the filter in total, so older records stay
+  reachable and correctable. Delete a wrong or duplicate record here,
   **export** the current filter to Excel, or **import** a filled template
   (imported rows are marked verified; bad rows are reported with their
   spreadsheet line number).
